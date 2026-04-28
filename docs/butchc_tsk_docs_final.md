@@ -2,7 +2,7 @@
 
 ## What Is It?
 
-BUTChC+TSK is a trading strategy optimiser built on top of BUTChC. It uses BUTChC's probabilistic tree to learn a distribution over complete rule-based trading strategies — entry logic, exit logic, and position sizing — evaluated via VectorBT backtests on precomputed indicator data.
+BUTChC+TSK is a trading strategy optimiser built on top of BUTChC. It uses BUTChC's probabilistic tree to learn a distribution over complete rule-based trading strategies — entry logic, exit logic, and position sizing — evaluated via chronoton backtests on precomputed indicator data.
 
 The "Technical Signal Kernel" refers to the domain-specific schema and objective function layer that translates BUTChC's general-purpose optimiser into a practical tool for indicator-based strategy search across any liquid, technically-traded instrument.
 
@@ -14,12 +14,12 @@ BUTChC+TSK consists of three files:
 
 | File | Role |
 |---|---|
-| `butchc_optimizer.py` | Base BUTChC engine — general purpose, no trading logic |
+| `butchc` (package) | Base BUTChC engine — general purpose, no trading logic |
 | `butchc_tsk_specs.py` | `INDICATOR_SPECS` library + `EXAMPLE_SPACE_CONFIG` |
 | `butchc_tsk_builder.py` | `build_schema()` — converts space_config to BUTChC search space |
 
 Plus two functions to be implemented:
-- `run_objective(config, data, precomputed)` — VectorBT backtest evaluator
+- `run_objective(config, data, precomputed)` — chronoton backtest evaluator
 - `extract_top_k(tree, k)` — greedy probability-mass path extractor
 
 ---
@@ -66,7 +66,7 @@ Multiple rules are combined using explicit connector categories that encode both
 There are no continuous `min/max` nodes in the TSK tree. Every parameter — including leverage, SL/TP values, indicator periods, and multipliers — is expressed as a practical discrete list. This avoids spurious precision (leverage of 2.567x is meaningless in practice) and means BUTChC's KDE continuous node machinery is not used in TSK at all.
 
 ### Precomputed Indicators
-All indicator values are precomputed across the full historical dataset before the optimisation loop starts. Each trial's objective call looks up precomputed values rather than recomputing indicators from scratch. This is essential for performance — VectorBT on daily data is already fast, but recomputing e.g. SMA(200) on every trial would dominate runtime.
+All indicator values are precomputed across the full historical dataset before the optimisation loop starts. Each trial's objective call looks up precomputed values rather than recomputing indicators from scratch. This is essential for performance — chronoton on daily data is already fast, but recomputing e.g. SMA(200) on every trial would dominate runtime.
 
 ---
 
@@ -76,6 +76,9 @@ All indicator values are precomputed across the full historical dataset before t
 Writing the BUTChC search space JSON by hand for a full strategy space (45+ indicators, 3 rule slots per block, entry + exit, SL/TP) would be thousands of lines and extremely error-prone. The builder generates the entire schema automatically from a compact `space_config`.
 
 ### space_config Structure
+
+> **Note:** The parameter space structure below is subject to significant revision. The actual search space is more complex and may be updated once finalised.
+
 
 ```python
 space_config = {
@@ -123,7 +126,8 @@ space_config = {
 ```python
 from butchc_tsk_specs import EXAMPLE_SPACE_CONFIG
 from butchc_tsk_builder import build_schema
-from butchc_optimizer import BUTChC_optimize
+from butchc import BUTChC_optimize
+from chronoton import run_single_backtest
 
 schema = build_schema(EXAMPLE_SPACE_CONFIG)
 
@@ -222,7 +226,7 @@ Top-K strategies should always be validated on out-of-sample data before any rea
 
 ## Cons / Limitations
 
-- **Large search space requires large budget** — the unified tree is substantially deeper than a hyperparameter search tree. Thousands of trials are likely needed for meaningful convergence. Per-trial cost (VectorBT daily backtest) is low, but total wall-clock time scales with budget.
+- **Large search space requires large budget** — the unified tree is substantially deeper than a hyperparameter search tree. Thousands of trials are likely needed for meaningful convergence. Per-trial cost (chronoton daily backtest) is low, but total wall-clock time scales with budget.
 - **Backtest quality is a ceiling** — BUTChC+TSK is only as good as its objective function. A poor backtest (short history, no transaction costs, look-ahead bias) will produce unreliable probability estimates regardless of budget.
 - **No multi-timeframe native support** — the schema operates on a single timeframe. Multi-timeframe logic must be encoded in the objective function rather than the tree structure.
 - **Indicator interactions not captured** — same independence assumption as base BUTChC. RSI+MACD synergy is not modelled; each node learns independently.
